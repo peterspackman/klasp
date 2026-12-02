@@ -18,8 +18,8 @@ struct NiggliResult {
 };
 
 // Reduce `cell` (lattice vectors as columns, Bohr). Volume and lattice are
-// preserved exactly. eps is the relative tolerance on the metric comparisons;
-// 0 scales it with the cell size (Grosse-Kunstleve et al.).
+// preserved exactly. eps is the absolute tolerance on the metric (squared
+// lengths); 0 gives 1e-5 V^(2/3) for cell volume V (Grosse-Kunstleve et al.).
 NiggliResult niggli_reduce(const RealType cell[3][3], RealType eps = 0);
 
 // Convenience form over cell parameters (a, b, c in Bohr; angles in degrees).

@@ -45,16 +45,18 @@ NiggliResult niggli_reduce(const RealType cell[3][3], RealType eps_in) {
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j) b.p[i][j] = (i == j) ? 1 : 0;
 
-    // Metric entries are squared lengths, so the tolerance is too. Fixed from the
-    // input: a threshold that moved with the basis could let the steps cycle.
-    const RealType A0 = dot(b.v[0], b.v[0]);
-    const RealType B0 = dot(b.v[1], b.v[1]);
-    const RealType C0 = dot(b.v[2], b.v[2]);
+    // Metric entries are squared lengths, so the tolerance scales as V^(2/3): the
+    // same in every basis of the lattice, and fixed for the whole reduction so
+    // the steps cannot cycle.
     RealType eps = eps_in;
-    if (!(eps > 0)) eps = RealType(1e-5) * std::cbrt(A0 * B0 * C0);
+    if (!(eps > 0)) {
+        const RealType l = std::cbrt(std::abs(mat3_det(cell)));
+        eps = RealType(1e-5) * l * l;
+    }
     if (!(eps > 0)) eps = RealType(1e-10);
 
     auto sgn = [](RealType x) { return x < 0 ? -1 : 1; };
+    auto sgn_eps = [&](RealType x) { return x > eps ? 1 : (x < -eps ? -1 : 0); };
 
     constexpr int MAX_STEPS = 1000;
     int step = 0;
@@ -76,20 +78,25 @@ NiggliResult niggli_reduce(const RealType cell[3][3], RealType eps_in) {
             continue;
         }
 
-        // 3, 4: normalise the signs. Under diag(i,j,k) the products transform as
-        // xi -> jk xi, eta -> ik eta, zeta -> ij zeta, so only four combinations are
-        // distinct; try them all.
+        // 3, 4: off-diagonal terms all positive (type I) or all non-positive
+        // (type II). diag(i,j,k) sends xi -> jk xi, eta -> ik eta, zeta -> ij zeta.
         {
-            const bool type_i = (xi * et * ze > 0);
-            int best = -1;
-            for (int t = 0; t < 4; ++t) {
-                const int f[3] = {t == 1 ? -1 : 1, t == 2 ? -1 : 1, t == 3 ? -1 : 1};
-                const RealType x = f[1]*f[2]*xi, e = f[0]*f[2]*et, z = f[0]*f[1]*ze;
-                const bool ok = type_i ? (x > eps && e > eps && z > eps)
-                                       : (x <= eps && e <= eps && z <= eps);
-                if (ok) { best = t; break; }
+            const int s[3] = {sgn_eps(xi), sgn_eps(et), sgn_eps(ze)};
+            int f[3];
+            if (s[0] * s[1] * s[2] == 1) {
+                for (int i = 0; i < 3; ++i) f[i] = (s[i] == -1) ? -1 : 1;
+            } else {
+                for (int i = 0; i < 3; ++i) f[i] = (s[i] == 1) ? -1 : 1;
+                if (f[0] * f[1] * f[2] == -1) {
+                    int last_zero = -1;
+                    for (int i = 0; i < 3; ++i) if (s[i] == 0) last_zero = i;
+                    if (last_zero >= 0) f[last_zero] = -1;
+                }
             }
-            if (best > 0) { b.negate(best - 1); continue; }
+            if (f[0] == -1 || f[1] == -1 || f[2] == -1) {
+                for (int i = 0; i < 3; ++i) if (f[i] == -1) b.negate(i);
+                continue;
+            }
         }
 
         // 5, 6, 7: shorten one vector against another.
@@ -134,12 +141,13 @@ NiggliResult niggli_reduce(const RealType cell[3][3], RealType eps_in) {
         return out;
     }
 
-    // Negating one vector spans the same lattice, so handedness is restored here.
+    // Negating all three vectors keeps every dot product and flips the hand.
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c) out.cell[r][c] = b.v[c][r];
     if (mat3_det(out.cell) < 0) {
-        b.negate(2);
-        for (int r = 0; r < 3; ++r) out.cell[r][2] = b.v[2][r];
+        for (int i = 0; i < 3; ++i) b.negate(i);
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c) out.cell[r][c] = b.v[c][r];
     }
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j) out.transform[i][j] = b.p[i][j];

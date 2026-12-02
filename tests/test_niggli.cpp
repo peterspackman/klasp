@@ -166,3 +166,163 @@ TEST_CASE("Only P1 and P-1 may be reduced", "[niggli]") {
     for (int sg : {4, 5, 9, 14, 15, 19, 29, 33, 61, 227})
         REQUIRE_FALSE(niggli_applicable(sg));
 }
+
+namespace {
+
+struct Metric { double A, B, C, xi, eta, zeta; };
+
+Metric metric_of(const RealType m[3][3]) {
+    auto dot = [&](int i, int j) {
+        return double(m[0][i])*m[0][j] + double(m[1][i])*m[1][j] + double(m[2][i])*m[2][j];
+    };
+    return {dot(0,0), dot(1,1), dot(2,2), 2*dot(1,2), 2*dot(0,2), 2*dot(0,1)};
+}
+
+// Main conditions of Krivy & Gruber, to tolerance tol on the metric.
+bool is_niggli_reduced(const Metric& g, double tol) {
+    const bool type_i  = g.xi > tol && g.eta > tol && g.zeta > tol;
+    const bool type_ii = g.xi <= tol && g.eta <= tol && g.zeta <= tol;
+    return g.A <= g.B + tol && g.B <= g.C + tol
+        && (type_i || type_ii)
+        && std::abs(g.xi) <= g.B + tol
+        && std::abs(g.eta) <= g.A + tol
+        && std::abs(g.zeta) <= g.A + tol
+        && g.xi + g.eta + g.zeta + g.A + g.B >= -tol;
+}
+
+void apply_transform(const RealType m[3][3], const int u[3][3], RealType out[3][3]) {
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) {
+            double acc = 0;
+            for (int k = 0; k < 3; ++k) acc += m[r][k] * u[k][c];
+            out[r][c] = RealType(acc);
+        }
+}
+
+void require_same_metric(const Metric& g, const Metric& ref, double tol) {
+    REQUIRE_THAT(g.A,    WithinAbs(ref.A, tol));
+    REQUIRE_THAT(g.B,    WithinAbs(ref.B, tol));
+    REQUIRE_THAT(g.C,    WithinAbs(ref.C, tol));
+    REQUIRE_THAT(g.xi,   WithinAbs(ref.xi, tol));
+    REQUIRE_THAT(g.eta,  WithinAbs(ref.eta, tol));
+    REQUIRE_THAT(g.zeta, WithinAbs(ref.zeta, tol));
+}
+
+void require_consistent(const RealType m[3][3], const NiggliResult& r) {
+    REQUIRE(std::abs(det3i(r.transform)) == 1);
+    REQUIRE(det3(r.cell) > 0);
+    for (int rr = 0; rr < 3; ++rr)
+        for (int c = 0; c < 3; ++c) {
+            double acc = 0;
+            for (int k = 0; k < 3; ++k) acc += m[rr][k] * r.transform[k][c];
+            REQUIRE_THAT(double(r.cell[rr][c]), WithinAbs(acc, 1e-9 * (1 + std::abs(acc))));
+        }
+}
+
+}  // namespace
+
+// The reduced cell belongs to the lattice, not the basis it was given in.
+TEST_CASE("Every basis of a lattice reduces to the same metric", "[niggli]") {
+    const RealType refs[][6] = {
+        {10.0, 11.0, 12.0, 95.0, 101.0, 87.0},    // triclinic, mixed angles
+        {14.0, 9.0, 20.0, 90.0, 107.5, 90.0},     // monoclinic
+        {10.0, 10.01, 14.0, 95.0, 100.0, 90.5},   // two nearly equal lengths
+        {8.0, 9.0, 10.0, 70.0, 75.0, 80.0},       // all acute
+    };
+    std::mt19937 rng(2879);
+    std::uniform_int_distribution<int> entry(-2, 2);
+
+    for (const auto& params : refs) {
+        RealType m[3][3];
+        cell_params_to_matrix(params, m);
+        const NiggliResult ref = niggli_reduce(m);
+        REQUIRE(ref.converged);
+        const Metric g0 = metric_of(ref.cell);
+        const double tol = 1e-9 * g0.C;
+        const double vol = std::abs(det3(m));
+        INFO("cell " << params[0] << " " << params[1] << " " << params[2] << " "
+             << params[3] << " " << params[4] << " " << params[5]);
+        REQUIRE(is_niggli_reduced(g0, 1e-5 * std::cbrt(vol) * std::cbrt(vol)));
+
+        int shears = 0;
+        while (shears < 200) {
+            int u[3][3];
+            for (auto& row : u) for (int& x : row) x = entry(rng);
+            if (std::abs(det3i(u)) != 1) continue;
+            ++shears;
+            RealType s[3][3];
+            apply_transform(m, u, s);
+            const NiggliResult r = niggli_reduce(s);
+            REQUIRE(r.converged);
+            require_consistent(s, r);
+            require_same_metric(metric_of(r.cell), g0, tol);
+        }
+    }
+}
+
+// An all-positive reduced cell given left-handed; negating one vector to fix
+// the hand would leave mixed signs.
+TEST_CASE("Restoring the hand keeps a type I cell type I", "[niggli]") {
+    const RealType params[6] = {10.0, 11.0, 12.0, 80.0, 82.0, 84.0};
+    RealType m[3][3];
+    cell_params_to_matrix(params, m);
+    RealType left[3][3];
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) left[r][c] = -m[r][c];
+    REQUIRE(det3(left) < 0);
+
+    const NiggliResult r = niggli_reduce(left);
+    REQUIRE(r.converged);
+    require_consistent(left, r);
+    const Metric g = metric_of(r.cell);
+    INFO("xi " << g.xi << " eta " << g.eta << " zeta " << g.zeta);
+    REQUIRE(g.xi > 0);
+    REQUIRE(g.eta > 0);
+    REQUIRE(g.zeta > 0);
+    require_same_metric(g, metric_of(m), 1e-9);
+}
+
+// Near-right angles in a heavily sheared basis: the tolerance must come from the
+// lattice, or these off-diagonal terms are taken as zero and the signs left mixed.
+TEST_CASE("A heavily sheared basis still reduces to a single sign type", "[niggli]") {
+    const RealType params[6] = {10.0, 11.0, 12.0, 89.8, 90.2, 89.9};
+    RealType m[3][3];
+    cell_params_to_matrix(params, m);
+    const int u[3][3] = {{1, 300, 300}, {0, 1, 0}, {0, 0, 1}};
+    RealType s[3][3];
+    apply_transform(m, u, s);
+
+    const NiggliResult r = niggli_reduce(s);
+    REQUIRE(r.converged);
+    require_consistent(s, r);
+    const Metric g = metric_of(r.cell);
+    INFO("xi " << g.xi << " eta " << g.eta << " zeta " << g.zeta);
+    REQUIRE(is_niggli_reduced(g, 0.0));
+    require_same_metric(g, metric_of(niggli_reduce(m).cell), 1e-6);
+}
+
+// Sheared inputs (lattice vectors as rows) and the metric spglib 2.6.0's
+// niggli_reduce gives for them.
+TEST_CASE("Reduced metrics match spglib", "[niggli]") {
+    struct Case { double rows[3][3]; double g[6]; };
+    const Case cases[] = {
+        {{{11, 20.5, -12}, {-6.5, 15.5, 36}, {2.5, 37.5, 36}},
+         {100, 121.25, 150.25, 35, 40, 10}},
+        {{{22, 9, 19}, {36, 18, 19}, {8, 9, 19}},
+         {81, 196, 397, -168, 0, 0}},
+        {{{9.9, -19.982, 28}, {-0.05, -9.991, 14}, {-9.98, 10.001, 0}},
+         {100, 100.020401, 196.001, -0.19882, -0.6, -0.4}},
+        {{{3, 8.5, 0}, {8, 0, 0}, {13.5, 11.5, 9}},
+         {64, 81.25, 96.25, 66, 40, 48}},
+    };
+    for (const auto& c : cases) {
+        RealType m[3][3];
+        for (int i = 0; i < 3; ++i)
+            for (int d = 0; d < 3; ++d) m[d][i] = RealType(c.rows[i][d]);
+        const NiggliResult r = niggli_reduce(m);
+        REQUIRE(r.converged);
+        require_consistent(m, r);
+        require_same_metric(metric_of(r.cell),
+                            {c.g[0], c.g[1], c.g[2], c.g[3], c.g[4], c.g[5]}, 1e-8);
+    }
+}
