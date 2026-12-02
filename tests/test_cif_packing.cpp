@@ -8,9 +8,12 @@
 
 #include "klasp/cif_packing.hpp"
 #include "klasp/cif_reader.hpp"
+#include "klasp/db_tool.hpp"
 
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -377,6 +380,162 @@ CifStructure read_one(const char* text, const char* name) {
     return s[0];
 }
 
+// XVII-QR-14-4407-2 (P2_1/c) with one Cl moved 0.16 A, enough to hide the molecule's C2.
+const char* kXVIIDistorted = R"(data_distorted
+_cell_length_a 8.140215
+_cell_length_b 8.991700
+_cell_length_c 14.057538
+_cell_angle_alpha 90.0000
+_cell_angle_beta 53.7488
+_cell_angle_gamma 90.0000
+_space_group_name_H-M_alt 'P 1 21/c 1'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+Cl1_1 Cl 0.75282358 0.54947686 0.11981505
+Cl2_1 Cl 0.76721758 0.54945283 -0.11977111
+O3_1 O 0.90054919 1.21258331 -0.12097016
+O4_1 O 0.70648274 1.12550382 -0.16716935
+O5_1 O 0.59952353 1.21262327 0.12090166
+O6_1 O 0.79337751 1.12550235 0.16723879
+N7_1 N 0.78927580 1.11915258 -0.11797474
+N8_1 N 0.71069461 1.11916314 0.11797993
+C9_1 C 0.74097226 0.98104365 0.05240838
+C10_1 C 0.75722572 0.71391113 -0.05211006
+C11_1 C 0.75904565 0.98103777 -0.05241147
+C12_1 C 0.73404785 0.84824894 0.10419360
+C13_1 C 0.74279288 0.71391858 0.05214108
+C14_1 C 0.76603745 0.84822769 -0.10420081
+H15_1 H 0.72046471 0.84996656 0.18545228
+H16_1 H 0.77959574 0.84989337 -0.18545276
+loop_
+_space_group_symop_id
+_space_group_symop_operation_xyz
+1 'x, y, z'
+2 '-x, -y, -z'
+3 '-x, y+1/2, -z+1/2'
+4 'x, -y+1/2, z+1/2'
+)";
+
+// One packing of 1,2-dichloro-4,5-dinitrobenzene (C2v), found in three space groups.
+const char* kXVIIP21c = R"(data_p21c
+_cell_length_a 8.140215
+_cell_length_b 8.991700
+_cell_length_c 14.057538
+_cell_angle_alpha 90.0000
+_cell_angle_beta 53.7488
+_cell_angle_gamma 90.0000
+_space_group_name_H-M_alt 'P 1 21/c 1'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+Cl1_1 Cl 0.73282358 0.54947686 0.11981505
+Cl2_1 Cl 0.76721758 0.54945283 -0.11977111
+O3_1 O 0.90054919 1.21258331 -0.12097016
+O4_1 O 0.70648274 1.12550382 -0.16716935
+O5_1 O 0.59952353 1.21262327 0.12090166
+O6_1 O 0.79337751 1.12550235 0.16723879
+N7_1 N 0.78927580 1.11915258 -0.11797474
+N8_1 N 0.71069461 1.11916314 0.11797993
+C9_1 C 0.74097226 0.98104365 0.05240838
+C10_1 C 0.75722572 0.71391113 -0.05211006
+C11_1 C 0.75904565 0.98103777 -0.05241147
+C12_1 C 0.73404785 0.84824894 0.10419360
+C13_1 C 0.74279288 0.71391858 0.05214108
+C14_1 C 0.76603745 0.84822769 -0.10420081
+H15_1 H 0.72046471 0.84996656 0.18545228
+H16_1 H 0.77959574 0.84989337 -0.18545276
+loop_
+_space_group_symop_id
+_space_group_symop_operation_xyz
+1 'x, y, z'
+2 '-x, -y, -z'
+3 '-x, y+1/2, -z+1/2'
+4 'x, -y+1/2, z+1/2'
+)";
+
+const char* kXVIIPm1 = R"(data_p1bar
+_cell_length_a 10.954973
+_cell_length_b 7.235041
+_cell_length_c 8.140211
+_cell_angle_alpha 90.6858
+_cell_angle_beta 138.6676
+_cell_angle_gamma 80.8319
+_space_group_name_H-M_alt 'P -1'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+Cl1_1 Cl 0.33075411 -0.07031501 1.18335825
+Cl2_1 Cl 0.57034173 0.16926988 1.21775374
+O3_1 O -0.09161455 0.83358417 0.68796835
+O4_1 O 0.04166973 0.79270391 0.58098189
+O5_1 O -0.33349380 0.59172009 0.38693513
+O6_1 O -0.29271036 0.45826721 0.66790472
+N7_1 N -0.00117211 0.73715670 0.67012739
+N8_1 N -0.23711346 0.50118862 0.59155947
+C9_1 C -0.03342523 0.42865179 0.75994584
+C10_1 C 0.33822384 0.26605574 1.04331453
+C11_1 C 0.07139051 0.53347583 0.77801514
+C12_1 C 0.04759310 0.24407096 0.88581730
+C13_1 C 0.23397506 0.16180217 1.02888403
+C14_1 C 0.25598904 0.45246400 0.91780847
+H15_1 H -0.03537552 0.16452208 0.87052431
+H16_1 H 0.33556754 0.53538935 0.92969342
+loop_
+_space_group_symop_id
+_space_group_symop_operation_xyz
+1 'x, y, z'
+2 '-x, -y, -z'
+)";
+
+const char* kXVIICc = R"(data_cc
+_cell_length_a 11.337761
+_cell_length_b 8.991700
+_cell_length_c 8.140214
+_cell_angle_alpha 90.0000
+_cell_angle_beta 89.1288
+_cell_angle_gamma 90.0000
+_space_group_name_H-M_alt 'C 1 c 1'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+Cl1_1 Cl 0.59484632 0.95054293 0.49583660
+Cl2_1 Cl 0.83443249 0.95052738 0.70102873
+O3_1 O 0.83560397 0.28741177 0.56880533
+O4_1 O 0.88180681 0.37446095 0.80908290
+O5_1 O 0.59373217 0.28738168 0.62795921
+O6_1 O 0.54739863 0.37453291 0.38778002
+N7_1 N 0.83261245 0.38083047 0.67709611
+N8_1 N 0.59665777 0.38085384 0.51972265
+C9_1 C 0.66223506 0.51896485 0.55503546
+C10_1 C 0.76676461 0.78608023 0.64333702
+C11_1 C 0.76705491 0.51895375 0.64178191
+C12_1 C 0.61045535 0.65176817 0.51019285
+C13_1 C 0.66251346 0.78609007 0.55351873
+C14_1 C 0.81884978 0.65175522 0.68659764
+H15_1 H 0.52919661 0.65006375 0.44251709
+H16_1 H 0.90010166 0.65007634 0.75429106
+loop_
+_space_group_symop_id
+_space_group_symop_operation_xyz
+1 'x, y, z'
+2 'x, -y, z+1/2'
+3 'x+1/2, -y+1/2, z+1/2'
+4 'x+1/2, y+1/2, z'
+)";
+
 }  // namespace
 
 TEST_CASE("a fit recovers the placement of a shuffled molecule", "[cif][packing]") {
@@ -634,4 +793,40 @@ TEST_CASE("a tight tolerance still finds an overlay its seeds start just outside
     find_representatives(b, body, opts);
     CHECK(compare_packings(a, b, body, opts).n_matched == opts.n_neighbours);
     CHECK(compare_packings(b, a, body, opts).n_matched == opts.n_neighbours);
+}
+
+TEST_CASE("a molecule taken from another structure keeps a symmetry the first one hides",
+          "[cif][packing]") {
+    // Three copies of one packing, related through the molecule's C2, are kept
+    // apart when the first structure's distorted molecule has lost that C2, as a
+    // measured reference can, and grouped when the molecule comes from a
+    // structure that keeps it.
+    std::vector<CifStructure> structures;
+    std::vector<std::string> labels;
+    for (const char* text : {kXVIIDistorted, kXVIIP21c, kXVIIPm1, kXVIICc}) {
+        auto read = read_cif_string(text);
+        REQUIRE(read.size() == 1);
+        labels.push_back(read[0].name);
+        structures.push_back(std::move(read[0]));
+    }
+    CompackRunOptions opts;
+    opts.n_neighbours = 20;
+    opts.max_rmsd = 0.5;
+    auto biggest = [](const std::vector<std::vector<std::string>>& groups) {
+        std::size_t n = 1;
+        for (const auto& g : groups) n = std::max(n, g.size());
+        return n;
+    };
+
+    std::vector<std::vector<std::string>> groups;
+    run_compack_explicit(structures, labels, opts, &groups);
+    CHECK(biggest(groups) < 3);
+
+    const auto path = std::filesystem::temp_directory_path() / "klasp_test_molecule_from.cif";
+    std::ofstream(path) << kXVIIPm1;
+    opts.molecule_from = path.string();
+    groups.clear();
+    run_compack_explicit(structures, labels, opts, &groups);
+    std::filesystem::remove(path);
+    CHECK(biggest(groups) == 4);
 }

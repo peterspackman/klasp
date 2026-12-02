@@ -263,6 +263,12 @@ CompackCommand::CompackCommand(CLI::App& parent)
         "Residual above which a molecule is called a different compound rather than a "
         "poor fit, Angstrom. Raise it to compare conformers.")
         ->capture_default_str();
+    app_->add_option("--molecule-from", o.molecule_from,
+        "CIF whose first molecule is the one every structure is fitted to, with its "
+        "self-symmetry, in place of the first structure's. Use a computed structure when "
+        "the first is a measured reference whose slightly distorted molecule would hide "
+        "a symmetry, and so keep copies of one packing apart.")
+        ->check(CLI::ExistingFile);
     app_->add_option("--bond-tolerance", o.bond_tolerance,
         "Added to the sum of two covalent radii to decide a bond when reading "
         "structures, Angstrom")

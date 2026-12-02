@@ -1,5 +1,6 @@
 #pragma once
 
+#include "klasp/cif_reader.hpp"
 #include "klasp/csp_cif.hpp"
 #include "klasp/dedup.hpp"
 #include "klasp/geometry.hpp"
@@ -57,6 +58,12 @@ struct CompackRunOptions {
     // distorted rings. Compare against --all-atoms when results look over-merged.
     double self_symmetry_tolerance = 0.05;  // Angstrom
 
+    // CIF whose first molecule is the reference body (geometry and self-symmetry)
+    // that every structure is fitted to; empty: the first structure's molecule.
+    // Lets a reference whose measured molecule is slightly distorted still be
+    // compared with the symmetry of the molecule the structures were built from.
+    std::string molecule_from;
+
     // --- reading structures (CIF files, and stages that store explicit atoms) ---
     // Added to the sum of two covalent radii to decide a bond.
     double bond_tolerance = 0.4;            // Angstrom
@@ -83,6 +90,13 @@ std::vector<int> compack_lead(const std::vector<std::string>& db_files,
 // first data block and every other structure is fitted to it; a structure of a
 // different compound is reported and skipped.
 void run_compack_cifs(const std::vector<std::string>& paths, const CompackRunOptions& opts);
+
+// The same, for structures already read, labelled by `labels_in`. groups_out,
+// when given, receives the labels of every group of two or more.
+void run_compack_explicit(const std::vector<CifStructure>& structures,
+                          const std::vector<std::string>& labels_in,
+                          const CompackRunOptions& opts,
+                          std::vector<std::vector<std::string>>* groups_out = nullptr);
 
 // Expand a rigid-body CSP structure (per-molecule COM translation + angle-axis
 // rotation, space group `sg`) into the full unit cell of explicit atoms. Atom

@@ -1681,12 +1681,6 @@ SummaryResult cmd_summary(const SummaryOptions& o) {
 
 // --- packing similarity over a landscape ------------------------------------
 
-// groups_out, when given, receives the labels of every group of two or more.
-void run_compack_explicit(const std::vector<CifStructure>& structures,
-                          const std::vector<std::string>& labels_in,
-                          const CompackRunOptions& opts,
-                          std::vector<std::vector<std::string>>* groups_out = nullptr);
-
 void group_and_report(const std::vector<CifPacking>& packings,
                       const std::vector<std::string>& labels, const RigidBody& body,
                       const CompackRunOptions& opts, const CompackOptions& copts,
@@ -2004,7 +1998,28 @@ void run_compack_explicit(const std::vector<CifStructure>& structures,
         logging::info("compack: no structure holds a discrete molecule\n");
         return;
     }
-    const CifMolecule& ref = first->molecules[0];
+    const CifMolecule* refp = &first->molecules[0];
+    std::vector<CifStructure> molecule_source;
+    if (!opts.molecule_from.empty()) {
+        CifReadOptions ropts;
+        ropts.bond_tolerance = opts.bond_tolerance;
+        ropts.merge_tolerance = opts.merge_tolerance;
+        ropts.min_occupancy = opts.min_occupancy;
+        std::string err;
+        molecule_source = read_cif(opts.molecule_from, ropts, &err);
+        refp = nullptr;
+        for (const CifStructure& s : molecule_source)
+            if (!s.molecules.empty() && !s.molecules[0].periodic) {
+                refp = &s.molecules[0];
+                break;
+            }
+        if (!refp) {
+            logging::info("compack: no discrete molecule in {}{}\n", opts.molecule_from,
+                          err.empty() ? "" : " (" + err + ")");
+            return;
+        }
+    }
+    const CifMolecule& ref = *refp;
     const bool heavy_only =
         opts.heavy_only && heavy_atoms_suffice(ref.positions.data(), ref.numbers.data(), ref.size());
     if (heavy_only != opts.heavy_only)
@@ -2025,6 +2040,8 @@ void run_compack_explicit(const std::vector<CifStructure>& structures,
                structures.size(), ref_label,
                body.m, heavy_only ? "heavy only" : "all atoms",
                body.n_self_ops(), body.n_self_ops() == 1 ? "" : "s");
+    if (!opts.molecule_from.empty())
+        logging::info("  molecule from {}\n", opts.molecule_from);
     logging::info("  cluster {} neighbours, tolerance {:.2f} A, radius {:.1f} A, inversion {}{}\n",
                opts.n_neighbours, opts.tolerance, opts.radius,
                opts.allow_inversion ? "allowed" : "not allowed",
